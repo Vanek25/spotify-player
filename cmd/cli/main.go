@@ -18,6 +18,10 @@ func runCLI(accessToken string) {
         fmt.Println("[3] Next track")
         fmt.Println("[4] Previous track")
         fmt.Println("[5] Current track")
+		fmt.Println("[6] Set volume")
+		fmt.Println("[7] Seek")
+		fmt.Println("[8] Shuffle")
+		fmt.Println("[9] Repeat")
         fmt.Println("[0] Exit")
         fmt.Print("Command: ")
 
@@ -61,6 +65,38 @@ func runCLI(accessToken string) {
 
             fmt.Println("Device:", playback.Device.Name)
             fmt.Println("Playing:", playback.IsPlaying)
+
+		case "6":
+			var volume int
+
+			fmt.Print("Volume (0-100): ")
+			if _, err = fmt.Scan(&volume); err == nil {
+				err = spotify.SetVolume(accessToken, volume)
+			}
+
+		case "7":
+			var seconds int
+
+			fmt.Print("Position (seconds): ")
+			if _, err = fmt.Scan(&seconds); err == nil {
+				err = spotify.Seek(accessToken, seconds*1000)
+			}
+
+		case "8":
+			var enabled bool
+
+			fmt.Print("Shuffle (true/false): ")
+			if _, err = fmt.Scan(&enabled); err == nil {
+				err = spotify.SetShuffle(accessToken, enabled)
+			}
+
+		case "9":
+			var state string
+
+			fmt.Print("Repeat (off/track/context): ")
+			if _, err = fmt.Scan(&state); err == nil {
+				err = spotify.SetRepeat(accessToken, state)
+			}
 
         case "0":
             return

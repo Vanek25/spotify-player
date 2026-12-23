@@ -94,3 +94,41 @@ func NextTrack(accessToken string) error {
 func PreviousTrack(accessToken string) error {
     return playerCommand(accessToken, http.MethodPost, "previous")
 }
+
+func SetVolume(accessToken string, volume int) error {
+    if volume < 0 || volume > 100 {
+        return fmt.Errorf("volume must be between 0 and 100")
+    }
+
+    endpoint := fmt.Sprintf("volume?volume_percent=%d", volume)
+
+    return playerCommand(accessToken, http.MethodPut, endpoint)
+}
+
+func Seek(accessToken string, positionMs int) error {
+    if positionMs < 0 {
+        return fmt.Errorf("position cannot be negative")
+    }
+
+    endpoint := fmt.Sprintf("seek?position_ms=%d", positionMs)
+
+    return playerCommand(accessToken, http.MethodPut, endpoint)
+}
+
+func SetShuffle(accessToken string, enabled bool) error {
+    endpoint := fmt.Sprintf("shuffle?state=%t", enabled)
+
+    return playerCommand(accessToken, http.MethodPut, endpoint)
+}
+
+func SetRepeat(accessToken, state string) error {
+    switch state {
+    case "off", "track", "context":
+    default:
+        return fmt.Errorf("invalid repeat state")
+    }
+
+    endpoint := "repeat?state=" + state
+
+    return playerCommand(accessToken, http.MethodPut, endpoint)
+}
