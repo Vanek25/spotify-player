@@ -10,7 +10,74 @@ import (
 
 const redirectURI = "http://127.0.0.1:8080/callback"
 
-func runCLI(clientID string, token *spotify.Token) {
+func selectDevice(client *spotify.Client) error {
+    devices, err := client.GetDevices()
+    if err != nil {
+        return err
+    }
+
+    if len(devices) == 0 {
+        fmt.Println("No available devices")
+        return nil
+    }
+
+    fmt.Println("\n--- AVAILABLE DEVICES ---")
+
+    for i, device := range devices {
+        status := ""
+
+        if device.IsActive {
+            status = " [ACTIVE]"
+        }
+
+        if device.IsRestricted || device.ID == "" {
+            status += " [UNAVAILABLE]"
+        }
+
+        fmt.Printf(
+            "[%d] %s (%s)%s\n",
+            i+1,
+            device.Name,
+            device.Type,
+            status,
+        )
+    }
+
+    fmt.Println("[0] Cancel")
+    fmt.Print("Select device: ")
+
+    var index int
+    if _, err := fmt.Scan(&index); err != nil {
+        return err
+    }
+
+    if index == 0 {
+        return nil
+    }
+
+    if index < 1 || index > len(devices) {
+        return fmt.Errorf("invalid device index")
+    }
+
+    device := devices[index-1]
+
+    if device.IsRestricted || device.ID == "" {
+        return fmt.Errorf("device is unavailable")
+    }
+
+    if err := client.TransferPlayback(
+        device.ID,
+        false,
+    ); err != nil {
+        return err
+    }
+
+    fmt.Println("Transfer requested:", device.Name)
+
+    return nil
+}
+
+func runCLI(client *spotify.Client) {
     for {
         fmt.Println("\n--- SPOTIFY PLAYER ---")
         fmt.Println("[1] Play")
@@ -22,6 +89,7 @@ func runCLI(clientID string, token *spotify.Token) {
 		fmt.Println("[7] Seek")
 		fmt.Println("[8] Shuffle")
 		fmt.Println("[9] Repeat")
+		fmt.Println("[10] Select device")
         fmt.Println("[0] Exit")
         fmt.Print("Command: ")
 
@@ -34,30 +102,23 @@ func runCLI(clientID string, token *spotify.Token) {
     		return
 		}
 
-		if err := spotify.EnsureToken(clientID, token); err != nil {
-			fmt.Println("Token refresh failed:", err)
-			continue
-		}
-
-		accessToken := token.AccessToken
-
         var err error
 
         switch cmd {
         case "1":
-            err = spotify.Play(accessToken)
+            err = client.Play()
 
         case "2":
-            err = spotify.Pause(accessToken)
+            err = client.Pause()
 
         case "3":
-            err = spotify.NextTrack(accessToken)
+            err = client.NextTrack()
 
         case "4":
-            err = spotify.PreviousTrack(accessToken)
+            err = client.PreviousTrack()
 
         case "5":
-            playback, playbackErr := spotify.GetPlaybackState(accessToken)
+            playback, playbackErr := client.GetPlaybackState()
             if playbackErr != nil {
                 err = playbackErr
                 break
@@ -85,7 +146,7 @@ func runCLI(clientID string, token *spotify.Token) {
 
 			fmt.Print("Volume (0-100): ")
 			if _, err = fmt.Scan(&volume); err == nil {
-				err = spotify.SetVolume(accessToken, volume)
+				err = client.SetVolume(volume)
 			}
 
 		case "7":
@@ -93,7 +154,7 @@ func runCLI(clientID string, token *spotify.Token) {
 
 			fmt.Print("Position (seconds): ")
 			if _, err = fmt.Scan(&seconds); err == nil {
-				err = spotify.Seek(accessToken, seconds*1000)
+				err = client.Seek(seconds*1000)
 			}
 
 		case "8":
@@ -101,7 +162,7 @@ func runCLI(clientID string, token *spotify.Token) {
 
 			fmt.Print("Shuffle (true/false): ")
 			if _, err = fmt.Scan(&enabled); err == nil {
-				err = spotify.SetShuffle(accessToken, enabled)
+				err = client.SetShuffle(enabled)
 			}
 
 		case "9":
@@ -109,8 +170,11 @@ func runCLI(clientID string, token *spotify.Token) {
 
 			fmt.Print("Repeat (off/track/context): ")
 			if _, err = fmt.Scan(&state); err == nil {
-				err = spotify.SetRepeat(accessToken, state)
+				err = client.SetRepeat(state)
 			}
+
+		case "10":
+    		err = selectDevice(client)
 
         case "0":
             return
@@ -180,5 +244,7 @@ func main() {
 
     fmt.Println("Connected to Spotify")
 
-    runCLI(clientID, token)
+    client := spotify.NewClient(clientID, token)
+
+	runCLI(client)
 }
