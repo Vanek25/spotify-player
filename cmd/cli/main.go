@@ -66,6 +66,9 @@ func runCLI(accessToken string) {
             fmt.Println("Device:", playback.Device.Name)
             fmt.Println("Playing:", playback.IsPlaying)
 
+			fmt.Println("Volume supported:", playback.Device.SupportsVolume)
+			fmt.Println("Device restricted:", playback.Device.IsRestricted)
+
 		case "6":
 			var volume int
 

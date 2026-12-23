@@ -5,6 +5,7 @@ import (
     "fmt"
     "net/http"
     "time"
+	"io"
 )
 
 func GetPlaybackState(accessToken string) (*PlaybackState, error) {
@@ -73,8 +74,14 @@ func playerCommand(accessToken, method, endpoint string) error {
     defer resp.Body.Close()
 
     if resp.StatusCode != http.StatusNoContent {
-        return fmt.Errorf("player command failed: %s", resp.Status)
-    }
+    body, _ := io.ReadAll(resp.Body)
+
+    return fmt.Errorf(
+        "player command failed: %s\n%s",
+        resp.Status,
+        string(body),
+    )
+}
 
     return nil
 }
@@ -98,6 +105,22 @@ func PreviousTrack(accessToken string) error {
 func SetVolume(accessToken string, volume int) error {
     if volume < 0 || volume > 100 {
         return fmt.Errorf("volume must be between 0 and 100")
+    }
+
+    playback, err := GetPlaybackState(accessToken)
+    if err != nil {
+        return err
+    }
+
+    if playback == nil {
+        return fmt.Errorf("no active playback")
+    }
+
+    if !playback.Device.SupportsVolume {
+        return fmt.Errorf(
+            "volume control is not supported on %s",
+            playback.Device.Name,
+        )
     }
 
     endpoint := fmt.Sprintf("volume?volume_percent=%d", volume)

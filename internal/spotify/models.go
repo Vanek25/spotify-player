@@ -17,11 +17,13 @@ type Track struct {
 }
 
 type Device struct {
-    ID            string `json:"id"`
-    Name          string `json:"name"`
-    Type          string `json:"type"`
-    VolumePercent *int   `json:"volume_percent"`
-    IsActive      bool   `json:"is_active"`
+    ID             string `json:"id"`
+    Name           string `json:"name"`
+    Type           string `json:"type"`
+    VolumePercent  *int   `json:"volume_percent"`
+    IsActive       bool   `json:"is_active"`
+    SupportsVolume bool   `json:"supports_volume"`
+    IsRestricted   bool   `json:"is_restricted"`
 }
 
 type PlaybackState struct {
