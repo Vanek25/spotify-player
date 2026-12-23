@@ -10,7 +10,7 @@ import (
 
 const redirectURI = "http://127.0.0.1:8080/callback"
 
-func runCLI(accessToken string) {
+func runCLI(clientID string, token *spotify.Token) {
     for {
         fmt.Println("\n--- SPOTIFY PLAYER ---")
         fmt.Println("[1] Play")
@@ -29,6 +29,17 @@ func runCLI(accessToken string) {
         if _, err := fmt.Scan(&cmd); err != nil {
             return
         }
+
+		if cmd == "0" {
+    		return
+		}
+
+		if err := spotify.EnsureToken(clientID, token); err != nil {
+			fmt.Println("Token refresh failed:", err)
+			continue
+		}
+
+		accessToken := token.AccessToken
 
         var err error
 
@@ -115,46 +126,59 @@ func runCLI(accessToken string) {
     }
 }
 
-func main() {
-    clientID := os.Getenv("SPOTIFY_CLIENT_ID")
-
-    if clientID == "" {
-        log.Fatal("SPOTIFY_CLIENT_ID is not set")
-    }
-
+func authorize(clientID string) (*spotify.Token, error) {
     session, err := spotify.NewAuthSession(clientID, redirectURI)
     if err != nil {
-        log.Fatal(err)
+        return nil, err
     }
 
     fmt.Println("Open this URL in your browser:")
     fmt.Println(session.URL)
 
-    fmt.Println("Waiting for authorization...")
-
     code, err := spotify.WaitForCallback(session.State)
     if err != nil {
+        return nil, err
+    }
+
+    return spotify.ExchangeCode(
+        clientID,
+        redirectURI,
+        code,
+        session.Verifier,
+    )
+}
+
+func main() {
+    clientID := os.Getenv("SPOTIFY_CLIENT_ID")
+    if clientID == "" {
+        log.Fatal("SPOTIFY_CLIENT_ID is not set")
+    }
+
+    token, err := spotify.LoadToken()
+
+    if os.IsNotExist(err) {
+        fmt.Println("Authorization required")
+
+        token, err = authorize(clientID)
+        if err != nil {
+            log.Fatal(err)
+        }
+
+        if err := spotify.SaveToken(token); err != nil {
+            log.Fatal(err)
+        }
+
+        fmt.Println("Token saved successfully")
+
+    } else if err != nil {
         log.Fatal(err)
     }
 
-    fmt.Println("Authorization code received!")
-    fmt.Println("Code length:", len(code))
+    if err := spotify.EnsureToken(clientID, token); err != nil {
+        log.Fatal(err)
+    }
 
-	token, err := spotify.ExchangeCode(
-		clientID,
-		redirectURI,
-		code,
-		session.Verifier,
-	)
-	if err != nil {
-		log.Fatal(err)
-	}
+    fmt.Println("Connected to Spotify")
 
-	fmt.Println("Access token received!")
-	fmt.Println("Refresh token received!")
-	fmt.Println("Token type:", token.TokenType)
-	fmt.Println("Expires in:", token.ExpiresIn, "seconds")
-	fmt.Println("Scope:", token.Scope)
-
-	runCLI(token.AccessToken)
+    runCLI(clientID, token)
 }
