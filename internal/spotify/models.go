@@ -4,10 +4,6 @@ type Artist struct {
 	Name string `json:"name"`
 }
 
-type Album struct {
-	Name string `json:"name"`
-}
-
 type Track struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
@@ -34,4 +30,15 @@ type PlaybackState struct {
 	ShuffleState         bool   `json:"shuffle_state"`
 	RepeatState          string `json:"repeat_state"`
 	CurrentlyPlayingType string `json:"currently_playing_type"`
+}
+
+type Image struct {
+	URL    string `json:"url"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
+type Album struct {
+	Name   string  `json:"name"`
+	Images []Image `json:"images"`
 }

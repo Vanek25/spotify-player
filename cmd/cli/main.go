@@ -213,10 +213,12 @@ func authorize(clientID string) (*spotify.Token, error) {
 }
 
 func main() {
-	clientID := os.Getenv("SPOTIFY_CLIENT_ID")
-	if clientID == "" {
-		log.Fatal("SPOTIFY_CLIENT_ID is not set")
+	config, err := spotify.LoadConfig()
+	if err != nil {
+		log.Fatal(err)
 	}
+
+	clientID := config.ClientID
 
 	token, err := spotify.LoadToken()
 

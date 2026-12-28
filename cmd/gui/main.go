@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"runtime"
+	"strings"
+	"time"
 
 	"github.com/Vanek25/spotify-player/internal/gfx"
+	"github.com/Vanek25/spotify-player/internal/spotify"
 	"github.com/veandco/go-sdl2/sdl"
 )
 
@@ -16,6 +20,20 @@ const (
 
 func main() {
 	runtime.LockOSThread()
+
+	config, err := spotify.LoadConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	clientID := config.ClientID
+
+	token, err := spotify.LoadToken()
+	if err != nil {
+		log.Fatal("Run the CLI to authorize first: ", err)
+	}
+
+	client := spotify.NewClient(clientID, token)
 
 	if err := sdl.Init(sdl.INIT_VIDEO); err != nil {
 		log.Fatal(err)
@@ -31,6 +49,20 @@ func main() {
 		{sdl.GL_CONTEXT_MINOR_VERSION, 0},
 		{sdl.GL_DOUBLEBUFFER, 1},
 	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	events := make(chan any, 4)
+
+	go pollPlayback(ctx, client, events)
+
+	var playback *spotify.PlaybackState
+	var receivedAt time.Time
+	var playbackErr error
+
+	var cover *gfx.Texture
+	var expectedURL string
 
 	for _, attribute := range attributes {
 		if err := sdl.GLSetAttribute(
@@ -57,11 +89,12 @@ func main() {
 	}
 	defer window.Destroy()
 
-	context, err := window.GLCreateContext()
+	glContext, err := window.GLCreateContext()
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer sdl.GLDeleteContext(context)
+
+	defer sdl.GLDeleteContext(glContext)
 
 	// Инициализируем рендерер
 	renderer, err := gfx.NewRectRenderer()
@@ -77,6 +110,18 @@ func main() {
 		log.Fatal(err)
 	}
 	defer textRenderer.Close()
+
+	defer func() {
+		if cover != nil {
+			cover.Close()
+		}
+	}()
+
+	textureRenderer, err := gfx.NewTextureRenderer()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer textureRenderer.Close()
 
 	vsync := sdl.GLSetSwapInterval(1) == nil
 
@@ -102,6 +147,50 @@ func main() {
 			}
 		}
 
+		select {
+		case event := <-events:
+			switch e := event.(type) {
+
+			case stateEvent:
+				playbackErr = e.err
+
+				if e.err == nil {
+					playback = e.state
+					receivedAt = e.receivedAt
+
+					url := getCoverURL(playback)
+
+					if url != expectedURL {
+						expectedURL = url
+
+						if cover != nil {
+							cover.Close()
+							cover = nil
+						}
+					}
+				}
+
+			case artEvent:
+				if e.err != nil {
+					log.Println(e.err)
+
+				} else if e.url == expectedURL {
+					texture, err := gfx.NewTexture(e.img)
+					if err != nil {
+						log.Println(err)
+					} else {
+						if cover != nil {
+							cover.Close()
+						}
+
+						cover = texture
+					}
+				}
+			}
+
+		default:
+		}
+
 		if !running {
 			break
 		}
@@ -115,8 +204,62 @@ func main() {
 			continue
 		}
 
+		// Подготавливаем данные для отрисовки
+
+		title := "No active playback"
+		artist := ""
+		device := ""
+
+		progress := 0
+		duration := 0
+
+		if playback != nil &&
+			playback.Item != nil &&
+			playback.CurrentlyPlayingType == "track" {
+
+			title = playback.Item.Name
+			device = playback.Device.Name
+			duration = playback.Item.DurationMs
+
+			var artists []string
+
+			for _, a := range playback.Item.Artists {
+				artists = append(artists, a.Name)
+			}
+
+			artist = strings.Join(artists, ", ")
+
+			if playback.ProgressMs != nil {
+				progress = *playback.ProgressMs
+
+				if playback.IsPlaying && playbackErr == nil {
+					progress += int(
+						time.Since(receivedAt).Milliseconds(),
+					)
+				}
+
+				progress = max(0, min(progress, duration))
+			}
+		}
+
+		var ratio float32
+
+		if duration > 0 {
+			ratio = float32(progress) / float32(duration)
+		}
+
+		// Цветовая палитра
+
+		white := gfx.Color{R: 1, G: 1, B: 1, A: 1}
+		gray := gfx.Color{R: 0.6, G: 0.65, B: 0.7, A: 1}
+		green := gfx.Color{R: 0.12, G: 0.84, B: 0.38, A: 1}
+
+		// Очистка framebuffer
+
 		gfx.Viewport(0, 0, w, h)
 		gfx.Clear(0.055, 0.065, 0.075, 1.0)
+
+		// Отрисовка примитивов
 
 		renderer.Begin(float32(logicalW), float32(logicalH))
 
@@ -136,20 +279,33 @@ func main() {
 		)
 
 		renderer.Rect(
-			20, 500, 165, 8,
-			gfx.Color{R: 0.12, G: 0.84, B: 0.38, A: 1},
+			20, 500, 440*ratio, 8,
+			green,
 		)
 
 		renderer.End()
+
+		// Отрисовка обложки
+
+		textureRenderer.Begin(
+			float32(logicalW),
+			float32(logicalH),
+		)
+
+		textureRenderer.DrawFit(
+			cover,
+			80, 110,
+			320, 320,
+		)
+
+		textureRenderer.End()
+
+		// Отрисовка текста
 
 		textRenderer.Begin(
 			float32(logicalW),
 			float32(logicalH),
 		)
-
-		white := gfx.Color{R: 1, G: 1, B: 1, A: 1}
-		gray := gfx.Color{R: 0.6, G: 0.65, B: 0.7, A: 1}
-		green := gfx.Color{R: 0.12, G: 0.84, B: 0.38, A: 1}
 
 		textRenderer.DrawCentered(
 			"GO MUSIC PLAYER",
@@ -158,12 +314,27 @@ func main() {
 			green,
 		)
 
-		textRenderer.Draw("Tokyo Girl", 20, 457, 26, white)
-		textRenderer.Draw("Milco", 20, 485, 18, gray)
-		textRenderer.Draw("00:58", 20, 535, 16, gray)
-		textRenderer.Draw("Привет, Ванёк!", 20, 600, 24, white)
+		textRenderer.Draw(title, 20, 457, 26, white)
+		textRenderer.Draw(artist, 20, 485, 18, gray)
+
+		textRenderer.Draw(
+			formatMs(progress),
+			20, 535, 16, gray,
+		)
+
+		textRenderer.Draw(
+			formatMs(duration),
+			405, 535, 16, gray,
+		)
+
+		textRenderer.Draw(
+			device,
+			20, 600, 20, green,
+		)
 
 		textRenderer.End()
+
+		// Вывод готового кадра
 
 		window.GLSwap()
 
